@@ -1421,8 +1421,20 @@ async function requireStudent(req, res, next) {
       sess = remote; studentSessions.set(token, sess);
     }
     if (sess.expiresAt && now() > sess.expiresAt) { studentSessions.delete(token); try { await fbDelete(`sessions/${sessionStoreKey(token)}`); } catch {} return jsonError(res, 401, "انتهت صلاحية الجلسة"); }
-    const student = await getStudentCached(String(sess.code));
-    if (!student || student.active === false) { studentSessions.delete(token); return jsonError(res, 401, "الحساب غير موجود أو موقوف"); }
+    let student = await getStudentCached(String(sess.code));
+    // If the cached record says the account is missing/disabled, verify against Firebase
+    // before rejecting. This handles changes made by another admin process/server.
+    if (!student || student.active === false) {
+      student = await fbGet(`students/${String(sess.code)}`);
+      authCache.set(String(sess.code), {
+        student,
+        exp: Date.now() + AUTH_TTL_MS
+      });
+    }
+    if (!student || student.active === false) {
+      studentSessions.delete(token);
+      return jsonError(res, 401, "الحساب غير موجود أو موقوف");
+    }
     if (student.expiresAt && now() > student.expiresAt) return jsonError(res, 403, "انتهت صلاحية كود الاشتراك");
     const devices = student.devices || {};
     if (sess.deviceId && !devices[sess.deviceId]) {

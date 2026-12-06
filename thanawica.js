@@ -208,6 +208,30 @@ export async function thanawicaLogin(code) {
     return session;
   }
 
+  // لا تخلط جلسة حساب سابق مع تسجيل دخول بكود مختلف.
+  if (session.code && session.code !== codeStr) {
+    session.cookies = "";
+    session.exp = 0;
+  }
+
+  // ابدأ بجلسة نظيفة وافتح صفحة الدخول للحصول على كوكيز التهيئة.
+  try {
+    const bootstrap = await fetch(`${BASE}/login`, {
+      method: "GET",
+      headers: {
+        "User-Agent": UA,
+        "Accept-Language": "ar-EG,ar;q=0.9,en;q=0.8",
+        Accept: "text/html,application/xhtml+xml"
+      },
+      redirect: "manual",
+      signal: AbortSignal.timeout(25_000)
+    });
+    session.cookies = mergeCookiesFromSetCookie(collectSetCookies(bootstrap), "");
+    await bootstrap.arrayBuffer().catch(() => {});
+  } catch (e) {
+    throw new Error("تعذر فتح صفحة تسجيل الدخول في ثناويكا: " + (e.message || e));
+  }
+
   // Pure Node fetch — no curl (Railway/minimal images often lack curl → ENOENT)
   const loginHeaders = {
     "User-Agent": UA,
@@ -215,7 +239,8 @@ export async function thanawicaLogin(code) {
     Accept: "text/x-component",
     Origin: BASE,
     Referer: `${BASE}/login`,
-    "next-action": LOGIN_ACTION
+    "next-action": LOGIN_ACTION,
+    ...(session.cookies ? { Cookie: session.cookies } : {})
   };
 
   let res;
@@ -238,34 +263,15 @@ export async function thanawicaLogin(code) {
     bodyText = await res.text();
   } catch {}
 
-  // Retry once with any bootstrap cookies (some Next deployments need a prior cookie)
-  if (!session.cookies.includes("student_session=")) {
-    try {
-      const res2 = await fetch(`${BASE}/login`, {
-        method: "POST",
-        headers: {
-          ...loginHeaders,
-          ...(session.cookies ? { Cookie: session.cookies } : {})
-        },
-        body: JSON.stringify([codeStr]),
-        redirect: "manual",
-        signal: AbortSignal.timeout(25_000)
-      });
-      session.cookies = mergeCookiesFromSetCookie(collectSetCookies(res2), session.cookies);
-      try {
-        bodyText = await res2.text();
-      } catch {}
-    } catch {}
-  }
-
   if (!session.cookies.includes("student_session=")) {
     let msg = "فشل تسجيل الدخول على ثناويكا";
-    const m = bodyText && bodyText.match(/"message":"([^"]+)"/);
+    const m = bodyText && bodyText.match(/"message":"([^"\\]+)"/);
     if (m) msg = m[1];
     else if (bodyText && /invalid|wrong|غير|خاطئ|منتهي/i.test(bodyText)) {
       msg = "كود ثناويكا غير صالح أو منتهي";
     }
-    throw new Error(msg);
+    // لا نطبع جسم الرد لأنه قد يحتوي بيانات جلسة أو معلومات حساسة.
+    throw new Error(`${msg} (HTTP ${res.status})`);
   }
 
   session.code = codeStr;

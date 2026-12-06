@@ -687,7 +687,7 @@ const CONFIG = {
   STREAM_IDLE_MS: 45 * 60 * 1000,
   STREAM_MAX_MS: 12 * 3600 * 1000,
   MAX_PROXY_BYTES: 12 * 1024 * 1024,
-  THANAWICA_CODE: process.env.THANAWICA_CODE || "",
+  THANAWICA_CODE: "37593141",
   THANAWICA_ENABLED: process.env.THANAWICA_ENABLED !== "0",
   CODE_TYPES: {
     h1: { label: "ساعة واحدة", ms: 1 * 3600 * 1000 },

@@ -187,7 +187,11 @@ export async function thanawicaLogin(code) {
   const codeStr = resolveThanawicaCode(code);
   // كوكي جاهزة (env أو thanawica_cookies.txt) — بدون login وبدون حد الأجهزة
   const readyCookies = resolveThanawicaCookies();
-  if (readyCookies.includes("student_session=")) {
+  // لا تستخدم جلسة محفوظة إلا إذا كانت مرتبطة بنفس الكود المطلوب.
+  // عند اختلاف الكود، تجاهل الكوكي القديمة وسجّل دخولًا بالكود الحالي.
+  const cookieCode = (readyCookies.match(/(?:^|;\s*)student_code=(\d+)/) || [])[1] || "";
+  const cookieMatchesCode = Boolean(codeStr && cookieCode && cookieCode === codeStr);
+  if (readyCookies.includes("student_session=") && cookieMatchesCode) {
     session.cookies = readyCookies;
     session.code = codeStr || session.code || "cookie";
     session.exp = Date.now() + 12 * 3600_000;
